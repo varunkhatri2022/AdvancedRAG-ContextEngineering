@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4. Context Engineering</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<style>
+  .legend span { display: inline-flex; align-items: center; gap: 5px; margin-right: 14px; font-size: 13px; }
+  .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .toggle { display: block; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; cursor: pointer; font-size: 14px; }
+  .toggle input { margin-right: 6px; }
+  .toggle .s { font: 700 11px var(--font-mono); color: var(--accent); text-transform: uppercase; margin-right: 6px; }
+  .window { border: 2px solid var(--ink); border-radius: 10px; overflow: hidden; }
+  .layer { padding: 6px 10px; font-size: 13px; border-bottom: 1px solid var(--bg); display: flex; justify-content: space-between; gap: 10px; }
+  .fail { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .fail h3 { margin-top: 0; }
+  .bad-line { background: var(--bad-soft); color: var(--bad); border-radius: 4px; padding: 0 3px; }
+  .fix { display: none; border-left: 4px solid var(--good); background: var(--good-soft); padding: 8px 10px; border-radius: 6px; margin-top: 8px; font-size: 14px; }
+  .fail.open .fix { display: block; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>4. Context engineering</h1>
+  <span class="sub">Slides 59&ndash;65 &middot; Module 6, Demo 6</span>
+  <nav>
+    <a href="01_rag_pipeline.html">1 Pipeline</a>
+    <a href="02_rag_evaluation.html">2 Evaluation</a>
+    <a href="03_agentic_rag.html">3 Agentic RAG</a>
+    <a class="here" href="04_context_engineering.html">4 Context</a>
+  </nav>
+</header>
+<main>
+<div class="tabs">
+  <button class="on" data-tab="t1">The window fills up, turn by turn</button>
+  <button data-tab="t2">When more context hurts</button>
+</div>
+
+<!-- ================= T1 ================= -->
+<section id="t1" class="tab on">
+  <div class="card">
+    <h2>An 8-turn chat with the SupportDesk agent</h2>
+    <p class="lead">Demo 6 (<span class="mono">run_conversational_agent</span>) replays every Human, AI and Tool message on every turn. The LLM is the CPU; the context window is its RAM.</p>
+    <div class="legend" id="legend"></div>
+    <svg id="chart" width="100%" height="270" viewBox="0 0 900 270" preserveAspectRatio="none"></svg>
+    <div class="row small muted" id="totals"></div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>Turn on the four strategies</h2>
+      <label class="toggle"><input type="checkbox" id="sWrite"><span class="s">Write</span> Save facts to notes outside the window (scratchpad). Old turns become a short running summary.</label>
+      <label class="toggle"><input type="checkbox" id="sSelect"><span class="s">Select</span> Pull in only tickets with score &ge; 0.5, not always the top 3.</label>
+      <label class="toggle"><input type="checkbox" id="sCompress"><span class="s">Compress</span> Trim history to the newest 2 turns; lean tool output (ID, title, fix only).</label>
+      <label class="toggle"><input type="checkbox" id="sIsolate"><span class="s">Isolate</span> A search sub-agent reads the raw tickets and hands back a 2-line summary.</label>
+      <h3>Slide 65's code for Compress</h3>
+      <pre class="box">from langchain_core.messages import trim_messages
+trimmed = trim_messages(
+    messages, strategy="last", max_tokens=2000,
+    token_counter=llm, include_system=True, start_on="human",
+)
+response = llm_with_tools.invoke(trimmed)</pre>
+      <div class="predict">
+        <b>Predict:</b> with no strategy on, roughly how many input tokens does turn 8 cost compared to turn 1?
+        <details><summary>Answer</summary>About 3 times: ~720 tokens at turn 1, ~2,240 at turn 8. It passes the 2,000-token budget of slide 65 at turn 6. Every old tool dump is re-sent: you pay for it on every call, and the model's attention is spread across all of it.</details>
+      </div>
+      <div class="predict">
+        <b>Predict:</b> turn on only <i>Compress</i>. Turn 8 asks "Summarize what we discussed". What is the risk?
+        <details><summary>Answer</summary>Trimming kept only the newest 2 turns, so the summary misses turns 1&ndash;5. That is why Compress is paired with Write (a running summary saved outside the window). Every strategy has a cost: measure it on the Module 5 eval set.</details>
+      </div>
+    </div>
+    <div class="card">
+      <h2>What the model sees at turn <b id="turnLab">8</b></h2>
+      <div class="row"><input type="range" id="turn" min="1" max="8" value="8" style="flex:1"></div>
+      <p class="small muted" id="turnQ"></p>
+      <div class="window" id="window"></div>
+      <p class="note">Order (slide 65): stable instructions and tool specs first (a cacheable prefix), evidence near the edges, the user's question last. Tokens are estimated as characters / 4.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= T2 ================= -->
+<section id="t2" class="tab">
+  <div class="card">
+    <h2>More context &ne; better context</h2>
+    <p class="lead">Four ways a full window goes wrong (slide 62). Read the context, find the problem, then click to see the fix.</p>
+    <div class="grid2" id="fails"></div>
+    <p class="note">Context rot: Chroma (2025) tested 18 models; all got less reliable as input grew, well before the window was full. Lost in the middle (Liu et al.): facts in the middle of a long context are recalled worst. Both are on slide 62.</p>
+  </div>
+</section>
+</main>
+
+<script src="../assets/supportdesk_data.js"></script>
+<script src="../assets/toy_rag.js"></script>
+<script src="../assets/page.js"></script>
+<script>
+// ---------- the conversation ----------
+const SYSTEM = "You are an expert support desk assistant that helps troubleshoot technical issues. You have access to a database of previous support tickets with their resolutions. Use your tools to find relevant information and provide helpful, accurate answers. Guidelines: ALWAYS search for similar tickets when asked about troubleshooting; reference ticket IDs; mention the most relevant ones; admit when you don't have enough information; be concise but thorough; use multiple tools when appropriate.";
+const TOOL_SPEC = "SearchSimilarTickets: Use this tool to search for similar support tickets based on a problem description or question. Input should be a clear description of the issue or question. This is the PRIMARY tool for answering how-to-fix questions. GetTicketByID: Use this tool to retrieve details of a specific ticket by its ID. Input should be a ticket ID like TICK-001. SearchByCategory: Use this tool to find all tickets in a specific category. Input should be a category name like Authentication, Database, Payment. GetTicketStatistics: Use this tool to get statistics about the ticket database including total count, category distribution, and priority breakdown.";
+
+const TURNS = [
+  { q: "Why are database connections timing out?", tool: "search", input: "database connections timing out", a: "The pool was too small for peak load; raise max_connections from 20 to 100 and fix long queries [TICK-002]." },
+  { q: "Show me ticket TICK-002", tool: "id", input: "TICK-002", a: "TICK-002 (Critical): connection pool exhausted at peak; fixed the same day." },
+  { q: "Have we seen slowness anywhere else?", tool: "search", input: "slow performance loading", a: "Yes: a memory leak in a worker [TICK-005] and a slow dashboard from N+1 queries [TICK-010]." },
+  { q: "What payment issues have we seen?", tool: "category", input: "Payment", a: "One: international cards failing, gateway flag missing [TICK-003]." },
+  { q: "Give me an overview of all tickets", tool: "stats", input: "", a: "20 tickets. Authentication is the largest group (4). 5 are Critical." },
+  { q: "Users can't log in after a password reset. What do we do?", tool: "search", input: "cannot log in after password reset", a: "Clear active sessions and force re-authentication [TICK-001]." },
+  { q: "Compare it with the SSO issue", tool: "id", input: "TICK-011", a: "TICK-001 was stale sessions; TICK-011 was a SAML SHA-1 vs SHA-256 mismatch. Both came after a change." },
+  { q: "Summarize what we discussed", tool: null, input: "", a: "" }
+];
+
+function fullTicket(t) {
+  return "Ticket ID: " + t.ticket_id + "\nTitle: " + t.title + "\nDescription: " + t.description + "\nResolution: " + t.resolution + "\nCategory: " + t.category + "\nPriority: " + t.priority;
+}
+function leanTicket(t) {
+  const r = t.resolution;
+  const i = r.indexOf(". ");
+  return t.ticket_id + " | " + t.title + " | fix: " + (i === -1 ? r : r.slice(0, i + 1));
+}
+// Real tool output (same tools as Module 6). Options change what comes back.
+function toolOutput(turn, opt) {
+  if (!turn.tool) return "";
+  let tickets = [];
+  if (turn.tool === "search") {
+    for (const r of similaritySearch(turn.input, 3)) {
+      if (!opt.select || r.score >= 0.5) tickets.push(r.ticket);
+    }
+  }
+  if (turn.tool === "id") tickets.push(ticketById(turn.input));
+  if (turn.tool === "category") for (const t of TICKETS) if (t.category === turn.input) tickets.push(t);
+  if (turn.tool === "stats") {
+    return "Ticket Database Statistics: Total Tickets: 20. By Category: Authentication 4, Performance 2, API 2, and 12 categories with 1 each. By Priority: High 9, Critical 5, Medium 6.";
+  }
+  if (opt.isolate) {
+    const ids = [];
+    for (const t of tickets) ids.push(t.ticket_id);
+    return "Sub-agent summary: relevant tickets " + ids.join(", ") + ". Main fix: " + (tickets.length ? leanTicket(tickets[0]).split("fix: ")[1] : "none found");
+  }
+  const parts = [];
+  for (const t of tickets) parts.push(opt.compress ? leanTicket(t) : fullTicket(t));
+  return parts.join("\n\n");
+}
+
+// Build the layers the model sees on turn n (1-based), for the answering LLM call.
+function buildWindow(n, opt) {
+  const layers = { system: SYSTEM, tools: TOOL_SPEC, notes: "", history: [], toolNow: "", query: TURNS[n - 1].q };
+  const keepFrom = opt.compress ? Math.max(0, n - 1 - 2) : 0;   // compress: newest 2 previous turns only
+  for (let i = 0; i < n - 1; i++) {
+    if (i < keepFrom) continue;
+    const t = TURNS[i];
+    layers.history.push({ label: "turn " + (i + 1), text: "Human: " + t.q + "\nTool: " + toolOutput(t, opt) + "\nAI: " + t.a });
+  }
+  if (opt.write && n > 1) {
+    const facts = [];
+    for (let i = 0; i < n - 1; i++) facts.push(TURNS[i].a.split(".")[0]);
+    layers.notes = "Notes so far: " + facts.join("; ") + ".";
+    if (!opt.compress) {
+      // with notes saved, older turns (all but the last 2) need not be replayed in full
+      layers.history = layers.history.slice(Math.max(0, layers.history.length - 2));
+    }
+  }
+  layers.toolNow = toolOutput(TURNS[n - 1], opt);
+  return layers;
+}
+function sizes(layers) {
+  let hist = 0;
+  for (const h of layers.history) hist += tokens(h.text);
+  return { system: tokens(layers.system), tools: tokens(layers.tools), notes: tokens(layers.notes), history: hist, toolNow: tokens(layers.toolNow), query: tokens(layers.query) };
+}
+
+const PARTS = [
+  { key: "system", name: "system prompt", color: "var(--c6)" },
+  { key: "tools", name: "tool specs", color: "var(--c2)" },
+  { key: "notes", name: "notes / summary", color: "var(--c4)" },
+  { key: "history", name: "history (old turns + their tool dumps)", color: "var(--c5)" },
+  { key: "toolNow", name: "this turn's tool result", color: "var(--c3)" },
+  { key: "query", name: "user question", color: "var(--c1)" }
+];
+let lg = "";
+for (const p of PARTS) lg += '<span><i style="background:' + p.color + '"></i>' + p.name + '</span>';
+document.getElementById("legend").innerHTML = lg + '<span><i style="border:2px dashed var(--muted)"></i>no strategy (Demo 6 as-is)</span>';
+
+function options() {
+  return {
+    write: document.getElementById("sWrite").checked,
+    select: document.getElementById("sSelect").checked,
+    compress: document.getElementById("sCompress").checked,
+    isolate: document.getElementById("sIsolate").checked
+  };
+}
+function total(s) { return s.system + s.tools + s.notes + s.history + s.toolNow + s.query; }
+
+function render() {
+  const opt = options();
+  const none = { write: false, select: false, compress: false, isolate: false };
+  const W = 900, H = 270, left = 50, bottom = 24, top = 10;
+  let maxT = 0;
+  const all = [], base = [];
+  for (let n = 1; n <= 8; n++) {
+    all.push(sizes(buildWindow(n, opt)));
+    base.push(total(sizes(buildWindow(n, none))));
+    maxT = Math.max(maxT, base[n - 1]);
+  }
+  maxT = Math.ceil(maxT / 500) * 500;
+  const y = function (v) { return H - bottom - (v / maxT) * (H - bottom - top); };
+  const colW = (W - left) / 8;
+  let svg = "";
+  for (let g = 0; g <= maxT; g += 1000) {
+    svg += '<line x1="' + left + '" x2="' + W + '" y1="' + y(g) + '" y2="' + y(g) + '" stroke="var(--line)" stroke-width="1"/>';
+    svg += '<text x="' + (left - 6) + '" y="' + (y(g) + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + g + '</text>';
+  }
+  const turnSel = +document.getElementById("turn").value;
+  let sumNow = 0, sumBase = 0;
+  for (let i = 0; i < 8; i++) {
+    const x = left + i * colW + colW * 0.2, w = colW * 0.6;
+    let acc = 0;
+    for (const p of PARTS) {
+      const v = all[i][p.key];
+      if (v > 0) svg += '<rect x="' + x + '" y="' + y(acc + v) + '" width="' + w + '" height="' + (y(acc) - y(acc + v)) + '" fill="' + p.color + '"/>';
+      acc += v;
+    }
+    svg += '<rect x="' + x + '" y="' + y(base[i]) + '" width="' + w + '" height="' + (y(0) - y(base[i])) + '" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/>';
+    svg += '<text x="' + (x + w / 2) + '" y="' + (y(acc) - 4) + '" text-anchor="middle" font-size="11" fill="var(--ink)">' + acc + '</text>';
+    svg += '<text x="' + (x + w / 2) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="12" fill="' + (i + 1 === turnSel ? "var(--accent)" : "var(--muted)") + '" font-weight="' + (i + 1 === turnSel ? 700 : 400) + '">turn ' + (i + 1) + '</text>';
+    sumNow += total(all[i]); sumBase += base[i];
+  }
+  document.getElementById("chart").innerHTML = svg;
+  const saved = Math.round((1 - sumNow / sumBase) * 100);
+  document.getElementById("totals").innerHTML = 'Input tokens for all 8 answering calls: <b>&nbsp;' + sumNow + '&nbsp;</b> (Demo 6 as-is: ' + sumBase + ')' + (saved > 0 ? ' &middot; <span class="tag good">' + saved + '% fewer</span>' : '');
+
+  // window view
+  const n = turnSel;
+  document.getElementById("turnLab").textContent = n;
+  document.getElementById("turnQ").textContent = 'User asks: "' + TURNS[n - 1].q + '"';
+  const L = buildWindow(n, opt);
+  const S = sizes(L);
+  let wh = "";
+  const row = function (color, label, tok, title) {
+    return '<div class="layer" style="background:color-mix(in srgb, ' + color + ' 22%, transparent)" title="' + esc(title || "") + '"><span>' + label + '</span><span class="mono">' + tok + ' tok</span></div>';
+  };
+  wh += row("var(--c6)", "system prompt", S.system, L.system);
+  wh += row("var(--c2)", "tool specs (4 tools)", S.tools, L.tools);
+  if (L.notes) wh += row("var(--c4)", "notes / running summary", S.notes, L.notes);
+  if (L.history.length === 0 && n > 1) wh += row("var(--c5)", "history: (dropped)", 0, "");
+  for (const h of L.history) wh += row("var(--c5)", "history: " + h.label, tokens(h.text), h.text);
+  if (TURNS[n - 1].tool) wh += row("var(--c3)", "tool result for this turn", S.toolNow, L.toolNow);
+  wh += row("var(--c1)", "user question (last)", S.query, L.query);
+  wh += '<div class="layer"><b>total</b><b class="mono">' + total(S) + ' tok</b></div>';
+  document.getElementById("window").innerHTML = wh;
+}
+for (const id of ["sWrite", "sSelect", "sCompress", "sIsolate", "turn"]) document.getElementById(id).oninput = render;
+render();
+
+// ---------- T2: four failure modes (examples from slide 62) ----------
+const FAILS = [
+  { name: "Context poisoning", what: "A mistake enters the context and is reused as fact.",
+    ctx: 'Notes so far: <span class="bad-line">Root cause of the timeouts: network latency.</span>\nHuman: So what should we change?\nAI: Since the cause is network latency, tune the load balancer...',
+    fix: "<b>Write</b> carefully: save only facts that came from a tool (cite the ticket), never the model's guesses. Re-check notes against the source; TICK-002 says the pool was too small." },
+  { name: "Context distraction", what: "History is so long the model copies it instead of thinking.",
+    ctx: 'Turn 1: SearchSimilarTickets("database timeout") ...\nTurn 4: SearchSimilarTickets("database timeout") ...\nTurn 7: <span class="bad-line">SearchSimilarTickets("database timeout")</span>  &larr; asked about payments',
+    fix: "<b>Compress</b>: trim old turns and keep a short summary, so the newest question gets the attention." },
+  { name: "Context confusion", what: "Extra tools or chunks steer the answer.",
+    ctx: 'Tools: SearchSimilarTickets, SearchTickets, FindTickets, LookupTicket, GetTicket, GetTicketByID, <span class="bad-line">... 12 overlapping tools</span>\nHuman: Show me TICK-005\nAI: calls SearchTickets("TICK-005")  &larr; wrong one',
+    fix: "<b>Select</b>: give the model only the 3&ndash;7 tools it needs (slide 51). Same for chunks: a score threshold instead of always K." },
+  { name: "Context clash", what: "Two parts of the context disagree.",
+    ctx: '[old ticket, 2023] Pool timeouts: <span class="bad-line">restart the connection pool</span>.\n[TICK-002, 2024-01-18] Pool timeouts: <span class="bad-line">raise max_connections from 20 to 100</span>.\nHuman: How do I fix pool timeouts?',
+    fix: "<b>Select</b> with metadata: keep dates in the chunk metadata, prefer the newest fix, and tell the model what to do when sources disagree. <b>Isolate</b>: a sub-agent can resolve the conflict before the main agent sees it." }
+];
+let fh = "";
+for (let i = 0; i < FAILS.length; i++) {
+  const f = FAILS[i];
+  fh += '<div class="fail" data-i="' + i + '"><h3>' + f.name + '</h3><p class="small muted">' + f.what + '</p><pre class="box">' + f.ctx + '</pre>' +
+    '<button class="btn ghost">Show the fix</button><div class="fix">' + f.fix + '</div></div>';
+}
+document.getElementById("fails").innerHTML = fh;
+for (const el of document.querySelectorAll(".fail")) {
+  el.querySelector("button").onclick = function () { el.classList.toggle("open"); };
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2. RAG Evaluation</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<style>
+  .metric { display: inline-block; min-width: 150px; padding: 10px 14px; border-radius: 10px; margin: 4px 8px 4px 0; border: 1px solid var(--line); }
+  .metric .v { font: 800 28px var(--font-display); display: block; }
+  .metric.green { background: var(--good-soft); border-color: var(--good); }
+  .metric.yellow { background: var(--warn-soft); border-color: var(--warn); }
+  .metric.red { background: var(--bad-soft); border-color: var(--bad); }
+  .claim { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; cursor: pointer; font-size: 14px; }
+  .claim.ok { border-color: var(--good); background: var(--good-soft); }
+  .claim.no { border-color: var(--bad); background: var(--bad-soft); }
+  .claim .ev { display: block; font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+  tr.sel td { background: var(--accent-soft); }
+  .up { color: var(--good); font-weight: 700; }
+  .down { color: var(--bad); font-weight: 700; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>2. RAG evaluation</h1>
+  <span class="sub">Slides 30&ndash;43 &middot; Module 5</span>
+  <nav>
+    <a href="01_rag_pipeline.html">1 Pipeline</a>
+    <a class="here" href="02_rag_evaluation.html">2 Evaluation</a>
+    <a href="03_agentic_rag.html">3 Agentic RAG</a>
+    <a href="04_context_engineering.html">4 Context</a>
+  </nav>
+</header>
+<main>
+<div class="tabs">
+  <button class="on" data-tab="t1">Layer 1: retrieval (P@K, R@K, F1)</button>
+  <button data-tab="t2">Layer 2: generation (LLM-as-judge)</button>
+  <button data-tab="t3">A/B test two configs</button>
+</div>
+
+<!-- ================= T1 ================= -->
+<section id="t1" class="tab on">
+  <div class="card">
+    <h2>Ground truth: for each test question, which tickets are the right ones?</h2>
+    <p class="lead">15 questions from <span class="mono">evaluation_queries.json</span>. A human wrote the right ticket IDs once. Now any change can be measured.</p>
+    <div class="row">
+      <select id="qsel" style="max-width:520px"></select>
+      <label>K <b id="kVal">3</b></label><input type="range" id="k" min="1" max="5" value="3" style="width:130px">
+    </div>
+    <div class="grid2">
+      <div>
+        <h3>Retrieved top-K</h3>
+        <div id="retrieved"></div>
+        <p class="small">Right answer (ground truth): <span id="truth" class="mono"></span></p>
+      </div>
+      <div>
+        <h3>Scores for this question</h3>
+        <div id="metrics"></div>
+        <pre class="box" id="maths"></pre>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Average over all 15 questions</h2>
+    <p class="lead">This is the number you report. Watch precision and recall move in opposite directions as K grows.</p>
+    <div id="avgTable"></div>
+    <div class="predict">
+      <b>Predict:</b> pick <i>Q14 "Users getting logged out too frequently"</i> with K = 3. What is recall?
+      <details><summary>Answer</summary>0.50. The top 3 are all login tickets, but TICK-014 (session timeout too short, the actual fix) ranks 4th, so it is missed. Set K = 4 and recall becomes 1.00. Every result looked relevant; only measuring recall shows what was missed.</details>
+    </div>
+    <div class="predict">
+      <b>Predict:</b> which K would you pick for SupportDesk: 1 or 4?
+      <details><summary>Answer</summary>Slide 34: troubleshooting favours recall (do not miss the ticket with the fix), so a larger K (3&ndash;4). A compliance bot where every document must be right favours precision (small K).</details>
+    </div>
+  </div>
+</section>
+
+<!-- ================= T2 ================= -->
+<section id="t2" class="tab">
+  <div class="card">
+    <h2>Retrieval found the right ticket, but is the answer right?</h2>
+    <p class="lead">Question Q2: <b>"What causes database connection timeout errors?"</b> Retrieval found TICK-002, the ticket with the fix (precision 1.0 at K = 1). Pick an answer the LLM might write, then click each claim to see the judge's verdict.</p>
+    <div class="row" id="ansPick">
+      <label><input type="radio" name="ans" value="0" checked> Answer A</label>
+      <label><input type="radio" name="ans" value="1"> Answer B</label>
+      <label><input type="radio" name="ans" value="2"> Answer C</label>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h3>Context the LLM was given (TICK-002)</h3>
+      <pre class="box" id="ctx"></pre>
+      <h3>The answer</h3>
+      <pre class="box" id="answer"></pre>
+      <h3>Claims in the answer <span class="muted small">(click to judge)</span></h3>
+      <div id="claims"></div>
+      <button class="btn ghost" id="judgeAll">Judge all</button>
+    </div>
+    <div class="card">
+      <h3>Scores</h3>
+      <div id="genMetrics"></div>
+      <pre class="box" id="genMaths"></pre>
+      <h3>Completeness: key points from the reference answer</h3>
+      <div id="points"></div>
+      <h3>The judge prompt in Module 5 (<span class="mono">evaluate_groundedness</span>)</h3>
+      <pre class="box">Evaluate if the ANSWER is fully supported by the CONTEXT.
+Rate the groundedness from 0 to 10:
+- 10: Every claim in the answer is directly supported
+- 7-9: Most claims supported, minor unsupported details
+- 4-6: Some claims supported, some speculation
+...
+Format:
+Score: X
+Reasoning: &lt;explanation&gt;
+
+temperature=0</pre>
+      <p class="small">Look at the parsing code: <span class="mono">except: score = 0.5  # Default if parsing fails</span>. If the judge replies "Score - 9", you silently record 0.5. That is the "parsing variability" caveat on slide 38: log parse failures, do not hide them.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= T3 ================= -->
+<section id="t3" class="tab">
+  <div class="card">
+    <h2>A/B test: baseline vs candidate, on the same 15 questions</h2>
+    <p class="lead">Slide 42: the config that lifts the weakest metric without hurting the others wins. Track cost too.</p>
+    <div class="grid2">
+      <div>
+        <h3>Baseline (Module 4 default)</h3>
+        <p class="mono">search_type="similarity", k=3</p>
+      </div>
+      <div>
+        <h3>Candidate</h3>
+        <div class="row">
+          <select id="cType" style="max-width:200px">
+            <option value="similarity">similarity</option>
+            <option value="mmr">mmr</option>
+            <option value="threshold">score threshold 0.5</option>
+          </select>
+          <label>k <b id="ckVal">4</b></label><input type="range" id="ck" min="1" max="5" value="4" style="width:110px">
+          <label id="clamWrap">&lambda; <b id="clamVal">0.5</b> <input type="range" id="clam" min="0" max="1" step="0.1" value="0.5" style="width:90px"></label>
+        </div>
+      </div>
+    </div>
+    <div id="ab"></div>
+    <p class="note">Only retrieval metrics are computed here (offline). Groundedness and completeness need a judge LLM, so in Module 5 they run with an API key.</p>
+  </div>
+</section>
+</main>
+
+<script src="../assets/supportdesk_data.js"></script>
+<script src="../assets/toy_rag.js"></script>
+<script src="../assets/page.js"></script>
+<script>
+// ---------- thresholds from slide 40 ----------
+const TARGETS = {
+  "Precision@K": { green: 0.80, warn: 0.70, red: 0.50 },
+  "Recall@K":    { green: 0.70, warn: 0.60, red: 0.40 },
+  "F1@K":        { green: 0.75, warn: 0.65, red: 0.45 },
+  "Groundedness": { green: 0.85, warn: 0.75, red: 0.60 },
+  "Completeness": { green: 0.75, warn: 0.65, red: 0.50 }
+};
+function band(name, v) {
+  const t = TARGETS[name];
+  if (v > t.green) return "green";
+  if (v < t.red) return "red";
+  if (v < t.warn) return "yellow";
+  return "";
+}
+function metricBox(name, v) {
+  const b = band(name, v);
+  const label = b === "green" ? "target met" : b === "red" ? "critical: block deploy" : b === "yellow" ? "warning" : "close to target";
+  return '<div class="metric ' + b + '"><span class="small">' + name + '</span><span class="v">' + v.toFixed(2) + '</span><span class="small">' + label + '</span></div>';
+}
+
+function retrieve(question, type, k, lam) {
+  if (type === "mmr") return mmrSearch(question, k, lam);
+  if (type === "threshold") {
+    const out = [];
+    for (const r of similaritySearch(question, k)) if (r.score >= 0.5) out.push(r);
+    return out;
+  }
+  return similaritySearch(question, k);
+}
+function scoreOne(q, results, k) {
+  let hits = 0;
+  for (const r of results) if (q.relevant_ticket_ids.indexOf(r.ticket.ticket_id) !== -1) hits++;
+  const p = results.length === 0 ? 0 : hits / results.length;   // = hits / K unless a threshold returned fewer
+  const rc = hits / q.relevant_ticket_ids.length;
+  const f1 = p + rc === 0 ? 0 : 2 * p * rc / (p + rc);
+  return { hits: hits, p: p, r: rc, f1: f1 };
+}
+function average(type, k, lam) {
+  let p = 0, r = 0, f = 0, tok = 0;
+  for (const q of EVAL_QUERIES) {
+    const res = retrieve(q.question, type, k, lam);
+    const s = scoreOne(q, res, k);
+    p += s.p; r += s.r; f += s.f1;
+    for (const x of res) tok += tokens(x.ticket.title + x.ticket.description + x.ticket.resolution);
+  }
+  const n = EVAL_QUERIES.length;
+  return { p: p / n, r: r / n, f1: f / n, tokens: tok / n };
+}
+
+// ---------- T1 ----------
+let opts = "";
+for (let i = 0; i < EVAL_QUERIES.length; i++) opts += '<option value="' + i + '">' + EVAL_QUERIES[i].query_id + '  ' + esc(EVAL_QUERIES[i].question) + '</option>';
+document.getElementById("qsel").innerHTML = opts;
+
+function renderT1() {
+  const q = EVAL_QUERIES[+document.getElementById("qsel").value];
+  const k = +document.getElementById("k").value;
+  document.getElementById("kVal").textContent = k;
+  const res = similaritySearch(q.question, k);
+  let h = '<table class="t"><tr><th>rank</th><th>ticket</th><th>title</th><th>score</th><th></th></tr>';
+  for (let i = 0; i < res.length; i++) {
+    const ok = q.relevant_ticket_ids.indexOf(res[i].ticket.ticket_id) !== -1;
+    h += '<tr><td>' + (i + 1) + '</td><td class="mono">' + res[i].ticket.ticket_id + '</td><td>' + esc(res[i].ticket.title) + '</td><td class="mono">' + res[i].score.toFixed(2) + '</td><td>' + (ok ? '<span class="tag good">relevant</span>' : '<span class="tag bad">not relevant</span>') + '</td></tr>';
+  }
+  document.getElementById("retrieved").innerHTML = h + '</table>';
+  document.getElementById("truth").textContent = q.relevant_ticket_ids.join(", ");
+  const s = scoreOne(q, res, k);
+  document.getElementById("metrics").innerHTML = metricBox("Precision@K", s.p) + metricBox("Recall@K", s.r) + metricBox("F1@K", s.f1);
+  document.getElementById("maths").textContent =
+    "Precision@" + k + " = relevant found / K          = " + s.hits + " / " + k + " = " + s.p.toFixed(2) + "   (how much of what I showed is useful)\n" +
+    "Recall@" + k + "    = relevant found / all relevant = " + s.hits + " / " + q.relevant_ticket_ids.length + " = " + s.r.toFixed(2) + "   (how much of the useful stuff I found)\n" +
+    "F1@" + k + "        = 2 x P x R / (P + R)           = " + s.f1.toFixed(2);
+
+  let t = '<table class="t"><tr><th>K</th><th>avg Precision@K</th><th>avg Recall@K</th><th>avg F1@K</th></tr>';
+  for (let kk = 1; kk <= 5; kk++) {
+    const a = average("similarity", kk, 0.5);
+    t += '<tr class="' + (kk === k ? "sel" : "") + '"><td>' + kk + '</td><td>' + a.p.toFixed(2) + '</td><td>' + a.r.toFixed(2) + '</td><td>' + a.f1.toFixed(2) + '</td></tr>';
+  }
+  document.getElementById("avgTable").innerHTML = t + '</table>';
+}
+document.getElementById("qsel").onchange = renderT1;
+document.getElementById("k").oninput = renderT1;
+renderT1();
+
+// ---------- T2 ----------
+const T2 = ticketById("TICK-002");
+document.getElementById("ctx").textContent = "[TICK-002] " + T2.title + "\n" + T2.description + "\nResolution: " + T2.resolution;
+const KEY_POINTS = ["pool too small for peak load", "increase max_connections", "add pool monitoring", "optimize long-running queries"];
+const ANSWERS = [
+  { text: "The connection pool was too small for peak load [TICK-002]. The fix was to raise max_connections from 20 to 100, add pool monitoring and alerts, and optimize the long-running queries that held connections.",
+    claims: [
+      { c: "The pool was too small for peak load", ok: true, ev: "\"pool was sized too small for peak load\"" },
+      { c: "max_connections was raised from 20 to 100", ok: true, ev: "\"Increased max_connections from 20 to 100\"" },
+      { c: "Pool monitoring and alerts were added", ok: true, ev: "\"Added connection pooling monitoring and alerts\"" },
+      { c: "Long-running queries were optimized", ok: true, ev: "\"Optimized long-running queries\"" }
+    ], covered: [true, true, true, true], relevance: 0.95 },
+  { text: "The connection pool was too small [TICK-002]. Raise max_connections from 20 to 500 and restart the database every night. This is a known bug in PostgreSQL 12.",
+    claims: [
+      { c: "The pool was too small", ok: true, ev: "\"pool was sized too small for peak load\"" },
+      { c: "Raise max_connections to 500", ok: false, ev: "context says 100, not 500" },
+      { c: "Restart the database every night", ok: false, ev: "not in the context" },
+      { c: "It is a known bug in PostgreSQL 12", ok: false, ev: "not in the context (sounds expert, is invented)" }
+    ], covered: [true, true, false, false], relevance: 0.85 },
+  { text: "The connection pool was too small for peak load [TICK-002].",
+    claims: [
+      { c: "The pool was too small for peak load", ok: true, ev: "\"pool was sized too small for peak load\"" }
+    ], covered: [true, false, false, false], relevance: 0.90 }
+];
+let judged = [];
+function renderT2() {
+  const a = ANSWERS[+document.querySelector('input[name="ans"]:checked').value];
+  document.getElementById("answer").textContent = a.text;
+  let h = "";
+  for (let i = 0; i < a.claims.length; i++) {
+    const c = a.claims[i];
+    const cls = judged[i] ? (c.ok ? "ok" : "no") : "";
+    h += '<div class="claim ' + cls + '" data-i="' + i + '">' + (i + 1) + '. ' + esc(c.c) +
+      (judged[i] ? '<span class="ev">' + (c.ok ? "SUPPORTED: " : "NOT SUPPORTED: ") + esc(c.ev) + '</span>' : '<span class="ev">? click to judge</span>') + '</div>';
+  }
+  document.getElementById("claims").innerHTML = h;
+  for (const el of document.querySelectorAll(".claim")) el.onclick = function () { judged[+el.dataset.i] = true; renderT2(); };
+
+  let pts = '<table class="t">';
+  let coveredCount = 0;
+  for (let i = 0; i < KEY_POINTS.length; i++) {
+    if (a.covered[i]) coveredCount++;
+    pts += '<tr><td>' + esc(KEY_POINTS[i]) + '</td><td>' + (a.covered[i] ? '<span class="tag good">covered</span>' : '<span class="tag bad">missing</span>') + '</td></tr>';
+  }
+  document.getElementById("points").innerHTML = pts + '</table>';
+
+  let all = true;
+  for (let i = 0; i < a.claims.length; i++) if (!judged[i]) all = false;
+  if (!all) {
+    document.getElementById("genMetrics").innerHTML = '<p class="muted">Judge every claim to see groundedness.</p>';
+    document.getElementById("genMaths").textContent = "";
+    return;
+  }
+  let supported = 0;
+  for (const c of a.claims) if (c.ok) supported++;
+  const g = supported / a.claims.length;
+  const comp = coveredCount / KEY_POINTS.length;
+  document.getElementById("genMetrics").innerHTML = metricBox("Groundedness", g) + metricBox("Completeness", comp) +
+    '<div class="metric"><span class="small">Answer relevance</span><span class="v">' + a.relevance.toFixed(2) + '</span><span class="small">target &gt; 0.80</span></div>';
+  document.getElementById("genMaths").textContent =
+    "Groundedness = supported claims / all claims      = " + supported + " / " + a.claims.length + " = " + g.toFixed(2) + "\n" +
+    "Completeness = key points covered / key points    = " + coveredCount + " / " + KEY_POINTS.length + " = " + comp.toFixed(2);
+}
+for (const r of document.querySelectorAll('input[name="ans"]')) r.onchange = function () { judged = []; renderT2(); };
+document.getElementById("judgeAll").onclick = function () { judged = [true, true, true, true]; renderT2(); };
+renderT2();
+
+// ---------- T3 ----------
+function renderAB() {
+  const type = document.getElementById("cType").value;
+  const k = +document.getElementById("ck").value;
+  const lam = +document.getElementById("clam").value;
+  document.getElementById("ckVal").textContent = k;
+  document.getElementById("clamVal").textContent = lam.toFixed(1);
+  document.getElementById("clamWrap").style.display = type === "mmr" ? "" : "none";
+  const base = average("similarity", 3, 0.5);
+  const cand = average(type, k, lam);
+  const rows = [["Precision@K", "p", true], ["Recall@K", "r", true], ["F1@K", "f1", true], ["context tokens / query (cost)", "tokens", false]];
+  let h = '<table class="t"><tr><th>metric (avg of 15)</th><th>baseline</th><th>candidate</th><th>change</th></tr>';
+  for (const row of rows) {
+    const b = base[row[1]], c = cand[row[1]];
+    const d = c - b;
+    const better = row[2] ? d > 0.005 : d < -0.5;
+    const worse = row[2] ? d < -0.005 : d > 0.5;
+    const fmt = row[1] === "tokens" ? function (x) { return x.toFixed(0); } : function (x) { return x.toFixed(2); };
+    h += '<tr><td>' + row[0] + '</td><td>' + fmt(b) + '</td><td>' + fmt(c) + '</td><td class="' + (better ? "up" : worse ? "down" : "") + '">' + (d >= 0 ? "+" : "") + fmt(d) + '</td></tr>';
+  }
+  document.getElementById("ab").innerHTML = h + '</table>';
+}
+for (const id of ["cType", "ck", "clam"]) document.getElementById(id).oninput = renderAB;
+renderAB();
+</script>
+</body>
+</html>

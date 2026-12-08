@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1. RAG Pipeline</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<style>
+  .code { font: 13px/1.7 var(--font-mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; white-space: pre; overflow-x: auto; }
+  .code span { display: block; padding: 0 6px; border-radius: 4px; }
+  .code span.hl { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .new { color: var(--good); font-weight: 700; }
+  .msg { padding: 8px 12px; border-radius: 10px; margin: 6px 0; max-width: 90%; font-size: 14px; }
+  .msg.h { background: var(--blue-soft); margin-left: auto; }
+  .msg.a { background: var(--accent-soft); }
+  .msg .who { font: 600 11px var(--font-mono); color: var(--muted); display: block; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>1. The RAG pipeline</h1>
+  <span class="sub">Slides 17&ndash;25 &middot; Module 4</span>
+  <nav>
+    <a class="here" href="01_rag_pipeline.html">1 Pipeline</a>
+    <a href="02_rag_evaluation.html">2 Evaluation</a>
+    <a href="03_agentic_rag.html">3 Agentic RAG</a>
+    <a href="04_context_engineering.html">4 Context</a>
+  </nav>
+</header>
+<main>
+<div class="tabs">
+  <button class="on" data-tab="t1">Step through one question</button>
+  <button data-tab="t2">Retrieval strategies</button>
+  <button data-tab="t3">Multi-turn: "how long did <i>that</i> take?"</button>
+</div>
+
+<!-- ================= T1: STEP THROUGH ================= -->
+<section id="t1" class="tab on">
+  <div class="card">
+    <div class="row">
+      <input type="text" id="q" value="Why are database connections timing out?" style="max-width:480px">
+      <label>K <b id="kVal">3</b></label><input type="range" id="k" min="1" max="5" value="3" style="width:110px">
+      <label><input type="checkbox" id="useRag" checked> use retrieval (RAG)</label>
+    </div>
+    <div class="row" id="presets"></div>
+    <div class="steps" id="steps"></div>
+    <div class="row">
+      <button class="btn" id="next">Next step &#9654;</button>
+      <button class="btn ghost" id="all">Run all</button>
+      <button class="btn ghost" id="reset">Reset</button>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>State after this step</h2>
+      <pre class="box" id="state"></pre>
+      <div id="detail"></div>
+    </div>
+    <div class="card">
+      <h2>Same thing in LangChain (LCEL)</h2>
+      <p class="lead">Module 4, <span class="mono">demo.py</span>. Each <span class="mono">|</span> passes the output on, like a Unix pipe.</p>
+      <div class="code" id="code"></div>
+      <div class="predict">
+        <b>Predict:</b> untick <i>use retrieval</i> and run all. What changes in the prompt, and what will the answer be missing?
+        <details><summary>Answer</summary>The prompt has no context block. The model can only give generic advice from its training data. It cannot cite TICK-002 or say "20 &rarr; 100" because it has never seen our tickets.</details>
+      </div>
+      <div class="predict">
+        <b>Predict:</b> the answer above cites TICK-017 (RabbitMQ) and TICK-010 (dashboard) for a database question. Set K = 1. Better or worse?
+        <details><summary>Answer</summary>Cleaner answer here (only TICK-002). But for "logged out too frequently" the right ticket (TICK-014) is not ranked first, so K = 1 misses it. Too small K misses facts, too big K adds noise. How do we choose K? With measurements: next page.</details>
+      </div>
+      <div class="predict">
+        <b>Predict:</b> type <i>"What is the capital of France?"</i> and run all with RAG on. What comes back?
+        <details><summary>Answer</summary>The retriever still returns K tickets (all with score 0: vector search always returns K). The prompt rule says "only use the context", so the answer is "I don't have enough information...". Rule 2 of the prompt is doing its job.</details>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= T2: RETRIEVAL STRATEGIES ================= -->
+<section id="t2" class="tab">
+  <div class="card">
+    <h2>Same question, three ways to pick the K chunks</h2>
+    <div class="row">
+      <input type="text" id="q2" value="Why are database connections timing out?" style="max-width:480px">
+      <label>K <b id="k2Val">3</b></label><input type="range" id="k2" min="1" max="5" value="3" style="width:110px">
+      <label>MMR &lambda; <b id="lamVal">0.5</b></label><input type="range" id="lam" min="0" max="1" step="0.1" value="0.5" style="width:110px">
+      <label>threshold <b id="thVal">0.5</b></label><input type="range" id="th" min="0" max="1" step="0.05" value="0.5" style="width:110px">
+    </div>
+    <div class="row">
+      <button class="chip" data-q="Why are database connections timing out?">Why are database connections timing out?</button>
+      <button class="chip" data-q="App is slow and database queries time out">App is slow and database queries time out</button>
+      <button class="chip" data-q="Webhooks timing out intermittently">Webhooks timing out intermittently</button>
+      <button class="chip" data-q="What is the capital of France?">What is the capital of France?</button>
+    </div>
+    <div class="grid3" id="cmp"></div>
+    <div class="predict">
+      <b>Predict:</b> move MMR &lambda; to 0.0. Is that better?
+      <details><summary>Answer</summary>No. &lambda; = 0 means "only care about being different", so it picks unrelated tickets with score 0. Production default is around 0.5&ndash;0.7.</details>
+    </div>
+  </div>
+</section>
+
+<!-- ================= T3: MULTI-TURN ================= -->
+<section id="t3" class="tab">
+  <div class="card">
+    <h2>A follow-up question that only makes sense with history</h2>
+    <p class="lead">Turn 1 is done. The user now asks: <b>"How long did that take to fix?"</b> Pick how the app handles it.</p>
+    <div class="row">
+      <label><input type="radio" name="mt" value="none" checked> A. No history</label>
+      <label><input type="radio" name="mt" value="prompt"> B. History in the prompt only (Module 4 notes, Method 3)</label>
+      <label><input type="radio" name="mt" value="rewrite"> C. Rewrite the question first, then retrieve (Module 4 demo.py, PART 8)</label>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>Chat</h2>
+      <div id="chat"></div>
+    </div>
+    <div class="card">
+      <h2>What happened inside</h2>
+      <div id="inside"></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<script src="../assets/supportdesk_data.js"></script>
+<script src="../assets/toy_rag.js"></script>
+<script src="../assets/page.js"></script>
+<script>
+// ---------- prompt template from Module 4 demo.py ----------
+const TEMPLATE = 'You are SupportDesk AI, a technical support assistant that helps engineers troubleshoot issues using historical support ticket data.\n\n' +
+  'CRITICAL RULES:\n1. Answer ONLY using information from the provided context\n' +
+  '2. If the answer is not in the context, say "I don\'t have enough information in the ticket history to answer that question."\n' +
+  '3. DO NOT make up information or use external knowledge\n4. Always cite the ticket ID when referencing information\n' +
+  '5. If multiple tickets are relevant, mention all of them\n\nContext from support tickets:\n{context}\n\nQuestion: {question}\n\nHelpful Answer (with ticket citations):';
+const NO_INFO = "I don't have enough information in the ticket history to answer that question.";
+
+function docText(t) {
+  return "[" + t.ticket_id + "] " + t.title + "\n" + t.description + "\nResolution: " + t.resolution;
+}
+function formatDocs(results) {
+  const parts = [];
+  for (const r of results) parts.push(docText(r.ticket));
+  return parts.join("\n\n---\n\n");
+}
+function firstSentence(s) {
+  const i = s.indexOf(". ");
+  return i === -1 ? s : s.slice(0, i + 1);
+}
+// Scripted "LLM": a real model would rewrite this in its own words.
+function scriptedAnswer(results) {
+  const useful = [];
+  for (const r of results) if (r.score > 0) useful.push(r);
+  if (useful.length === 0) return NO_INFO;
+  let out = "Based on past tickets:\n";
+  for (const r of useful) out += "- " + r.ticket.title + " [" + r.ticket.ticket_id + "]: " + firstSentence(r.ticket.resolution) + "\n";
+  return out.trim();
+}
+const GENERIC = "Common causes include network problems, misconfiguration or heavy load. Check your logs, restart the service and contact your vendor if it continues.\n(No ticket IDs: the model has never seen your tickets.)";
+
+// ---------- T1: stepper ----------
+const STEPS = ["1. Question", "2. Embed", "3. Retrieve top-K", "4. Build prompt", "5. LLM answers"];
+const CODE = [
+  'chain = (',
+  '    {"context": retriever | format_docs,      # steps 2-3',
+  '     "question": RunnablePassthrough()}       # step 1',
+  '    | PROMPT                                  # step 4',
+  '    | llm                                     # step 5',
+  '    | StrOutputParser()',
+  ')',
+  'chain.invoke("' + 'Why are database connections...")'
+];
+const CODE_HL = [[2, 7], [1], [1], [3], [4, 5]];
+let step = -1;
+let run = null;
+
+const PRESETS = ["Why are database connections timing out?", "Why do international credit card payments fail?", "Users getting logged out too frequently", "What is the capital of France?"];
+let ph = "";
+for (const p of PRESETS) ph += '<button class="chip" data-q="' + esc(p) + '">' + esc(p) + '</button>';
+document.getElementById("presets").innerHTML = ph;
+for (const c of document.querySelectorAll("#presets .chip")) c.onclick = function () { document.getElementById("q").value = c.dataset.q; reset(); };
+
+function compute() {
+  const question = document.getElementById("q").value;
+  const k = +document.getElementById("k").value;
+  const useRag = document.getElementById("useRag").checked;
+  const results = useRag ? similaritySearch(question, k) : [];
+  const context = formatDocs(results);
+  const prompt = useRag ? TEMPLATE.replace("{context}", context).replace("{question}", question) : question;
+  const answer = useRag ? scriptedAnswer(results) : GENERIC;
+  return { question: question, k: k, useRag: useRag, vector: embed(question), results: results, prompt: prompt, answer: answer };
+}
+
+function render() {
+  let sh = "";
+  for (let i = 0; i < STEPS.length; i++) {
+    const cls = i < step ? "done" : (i === step ? "now" : "");
+    sh += '<div class="step ' + cls + '">' + STEPS[i] + '</div>';
+    if (i < STEPS.length - 1) sh += '<span class="arrow">&rarr;</span>';
+  }
+  document.getElementById("steps").innerHTML = sh;
+
+  let ch = "";
+  const hl = step >= 0 ? CODE_HL[step] : [];
+  for (let i = 0; i < CODE.length; i++) ch += '<span class="' + (hl.indexOf(i) !== -1 ? "hl" : "") + '">' + esc(CODE[i]) + '</span>';
+  document.getElementById("code").innerHTML = ch;
+
+  const lines = ["state = {"];
+  let detail = "";
+  if (step >= 0) lines.push('  question: "' + run.question + '"' + (step === 0 ? "            + NEW" : ""));
+  if (step >= 1) {
+    if (!run.useRag) lines.push("  query_vector: (skipped: no retrieval)");
+    else lines.push("  query_vector: [" + run.vector.join(",") + "]" + (step === 1 ? "   + NEW" : ""));
+  }
+  if (step >= 2) {
+    if (!run.useRag) lines.push("  docs: []   (skipped)");
+    else {
+      lines.push("  docs: [" + (step === 2 ? "                                   + NEW" : ""));
+      for (const r of run.results) lines.push("    " + r.ticket.ticket_id + "  score " + r.score.toFixed(2) + "  " + r.ticket.title);
+      lines.push("  ]");
+    }
+  }
+  if (step >= 3) lines.push("  prompt: <" + tokens(run.prompt) + " tokens, shown below>" + (step === 3 ? "   + NEW" : ""));
+  if (step >= 4) lines.push("  answer: <shown below>" + (step === 4 ? "                 + NEW" : ""));
+  lines.push("}");
+  document.getElementById("state").textContent = step >= 0 ? lines.join("\n") : "Press Next step";
+
+  if (step === 1 && run.useRag) {
+    const why = explainEmbedding(run.question);
+    const parts = [];
+    for (const t in why) parts.push("<b>" + t + "</b> &larr; " + why[t].join(", "));
+    detail = '<p class="small">Topics found: ' + (parts.join(" | ") || '<span class="tag bad">none: all zeros</span>') + '</p>';
+  }
+  if (step === 2 && run.useRag) {
+    detail = '<p class="small">Cosine similarity between the question vector and every stored ticket vector; keep the best ' + run.k + '. A score of 0 is still returned: vector search <b>always</b> returns K results.</p>';
+  }
+  if (step >= 3) detail = '<h3>Prompt sent to the LLM</h3><pre class="box">' + esc(run.prompt) + '</pre>';
+  if (step >= 4) detail += '<h3>Answer <span class="muted small">(scripted from the retrieved resolutions; a real LLM rewrites it in its own words)</span></h3><pre class="box">' + esc(run.answer) + '</pre>';
+  document.getElementById("detail").innerHTML = detail;
+  document.getElementById("next").disabled = step >= STEPS.length - 1;
+}
+function reset() { step = -1; run = compute(); render(); }
+document.getElementById("next").onclick = function () { if (step === -1) run = compute(); step += 1; render(); };
+document.getElementById("all").onclick = function () { run = compute(); step = STEPS.length - 1; render(); };
+document.getElementById("reset").onclick = reset;
+document.getElementById("k").oninput = function () { document.getElementById("kVal").textContent = this.value; reset(); };
+document.getElementById("useRag").onchange = reset;
+document.getElementById("q").oninput = reset;
+reset();
+
+// ---------- T2: retrieval strategies ----------
+function avgPairSim(results) {
+  let sum = 0, n = 0;
+  for (let i = 0; i < results.length; i++) for (let j = i + 1; j < results.length; j++) { sum += cosine(results[i].vector, results[j].vector); n++; }
+  return n === 0 ? 0 : sum / n;
+}
+function column(title, sub, results, note) {
+  let h = '<div><h3>' + title + '</h3><div class="small muted">' + sub + '</div><table class="t">';
+  if (results.length === 0) h += '<tr><td><span class="tag bad">0 results</span> nothing above the threshold</td></tr>';
+  for (const r of results) {
+    h += '<tr' + (r.score === 0 ? ' class="muted"' : '') + '><td class="mono">' + r.ticket.ticket_id + '</td><td>' + esc(r.ticket.title) + '</td><td class="mono">' + r.score.toFixed(2) + '</td></tr>';
+  }
+  h += '</table><p class="small">How alike the picked tickets are: <b>' + avgPairSim(results).toFixed(2) + '</b> ' + note + '</p></div>';
+  return h;
+}
+function renderCmp() {
+  const q = document.getElementById("q2").value;
+  const k = +document.getElementById("k2").value;
+  const lam = +document.getElementById("lam").value;
+  const th = +document.getElementById("th").value;
+  document.getElementById("k2Val").textContent = k;
+  document.getElementById("lamVal").textContent = lam.toFixed(1);
+  document.getElementById("thVal").textContent = th.toFixed(2);
+  const sim = similaritySearch(q, k);
+  const mmr = mmrSearch(q, k, lam);
+  const thr = [];
+  for (const r of similaritySearch(q, k)) if (r.score >= th) thr.push(r);
+  document.getElementById("cmp").innerHTML =
+    column("Similarity", 'search_type="similarity"', sim, "") +
+    column("MMR", 'search_type="mmr", lambda_mult=' + lam.toFixed(1), mmr, "(lower = more variety)") +
+    column("Score threshold", 'search_type="similarity_score_threshold", score_threshold=' + th.toFixed(2), thr, "");
+}
+for (const id of ["q2", "k2", "lam", "th"]) document.getElementById(id).oninput = renderCmp;
+for (const c of document.querySelectorAll("#t2 .chip")) c.onclick = function () { document.getElementById("q2").value = c.dataset.q; renderCmp(); };
+renderCmp();
+
+// ---------- T3: multi-turn ----------
+const T1Q = "Why are database connections timing out?";
+const T1A = "The connection pool was too small for peak load. The fix was to increase max_connections from 20 to 100 and optimize long-running queries [TICK-002].";
+const T2Q = "How long did that take to fix?";
+const REWRITTEN = "How long did it take to fix the database connection timeout issue?";
+
+function msg(who, text, cls) { return '<div class="msg ' + cls + '"><span class="who">' + who + '</span>' + esc(text) + '</div>'; }
+function docsList(results) {
+  let h = '<table class="t">';
+  for (const r of results) h += '<tr' + (r.score === 0 ? ' class="muted"' : '') + '><td class="mono">' + r.ticket.ticket_id + '</td><td>' + esc(r.ticket.title) + '</td><td class="small">created ' + r.ticket.created_date + ', resolved ' + r.ticket.resolved_date + '</td><td class="mono">' + r.score.toFixed(2) + '</td></tr>';
+  return h + '</table>';
+}
+function renderMT() {
+  const mode = document.querySelector('input[name="mt"]:checked').value;
+  const retrievalQuery = mode === "rewrite" ? REWRITTEN : T2Q;
+  const results = similaritySearch(retrievalQuery, 3);
+  let answer, verdict, inside = "";
+
+  if (mode === "none") {
+    answer = "Could you tell me which issue you mean? I don't have enough information in the ticket history to answer that question.";
+    verdict = '<span class="tag bad">fails</span> The LLM does not know what "that" is.';
+  } else if (mode === "prompt") {
+    answer = "The database timeout issue took about one day to fix: reported 2024-02-22, resolved 2024-02-23 [TICK-017].";
+    verdict = '<span class="tag bad">confident and wrong</span> The LLM knows "that" = the database issue (from history), but the retriever searched for "how long ... fix" and returned tickets about time and delays. No database ticket in the context, so the dates come from TICK-017 (RabbitMQ backlog). The real answer is TICK-002: same day.';
+  } else {
+    answer = "It was fixed on the same day: created 2024-01-18, resolved 2024-01-18 [TICK-002].";
+    verdict = '<span class="tag good">correct</span> One extra small LLM call turns the follow-up into a standalone question. Retrieval now finds TICK-002.';
+  }
+
+  document.getElementById("chat").innerHTML =
+    msg("human (turn 1)", T1Q, "h") + msg("ai (turn 1)", T1A, "a") + msg("human (turn 2)", T2Q, "h") + msg("ai (turn 2)", answer, "a") +
+    '<p class="small">' + verdict + '</p>';
+
+  if (mode === "rewrite") {
+    inside += '<h3>Step 0: rewrite with history (new)</h3><pre class="box">Given the chat history and the follow-up question,\nrewrite it as a standalone question.\n\n"' + T2Q + '"  &rarr;  "' + REWRITTEN + '"</pre>';
+  }
+  inside += '<h3>Retriever is called with</h3><pre class="box">retriever.invoke("' + esc(retrievalQuery) + '")</pre>';
+  inside += '<h3>Top 3 tickets returned</h3>' + docsList(results);
+  inside += '<h3>The LLM sees</h3><pre class="box">system: rules + context (the 3 tickets above)\n' +
+    (mode === "none" ? "" : "history: [human: " + T1Q + ", ai: " + T1A.slice(0, 50) + "...]\n") +
+    'human: ' + T2Q + '</pre>';
+  if (mode === "prompt") inside += '<p class="small">This is the code in the Module 4 notes: <span class="mono">context = format_docs(retriever.invoke(question))</span> uses the raw follow-up. History reaches the LLM but not the retriever.</p>';
+  if (mode === "rewrite") inside += '<p class="small">In LangChain: <span class="mono">create_history_aware_retriever(llm, retriever, rephrase_prompt)</span>.</p>';
+  document.getElementById("inside").innerHTML = inside;
+}
+for (const r of document.querySelectorAll('input[name="mt"]')) r.onchange = renderMT;
+renderMT();
+</script>
+</body>
+</html>

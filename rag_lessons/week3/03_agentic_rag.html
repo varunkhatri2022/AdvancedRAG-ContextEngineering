@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3. Agentic RAG</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<style>
+  .turn { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+  .turn .lab { font: 600 12px var(--font-mono); color: var(--muted); }
+  .turn.think { border-left: 4px solid var(--c2); }
+  .turn.act { border-left: 4px solid var(--c3); }
+  .turn.obs { border-left: 4px solid var(--c1); }
+  .turn.final { border-left: 4px solid var(--good); background: var(--good-soft); }
+  .turn.stop { border-left: 4px solid var(--bad); background: var(--bad-soft); }
+  .tool { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 13.5px; }
+  .tool b { font-family: var(--font-mono); }
+  .tool.used { border-color: var(--c3); background: var(--warn-soft); }
+  .counter { font: 700 22px var(--font-display); }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>3. Agentic RAG</h1>
+  <span class="sub">Slides 48&ndash;58 &middot; Module 6</span>
+  <nav>
+    <a href="01_rag_pipeline.html">1 Pipeline</a>
+    <a href="02_rag_evaluation.html">2 Evaluation</a>
+    <a class="here" href="03_agentic_rag.html">3 Agentic RAG</a>
+    <a href="04_context_engineering.html">4 Context</a>
+  </nav>
+</header>
+<main>
+<div class="card">
+  <div class="row" id="presets"></div>
+  <div class="row">
+    <label>max_iterations <b id="miVal">5</b></label><input type="range" id="mi" min="1" max="6" value="5" style="width:120px">
+    <label style="margin-left:16px">Tool descriptions:</label>
+    <label><input type="radio" name="desc" value="good" checked> precise (Module 6)</label>
+    <label><input type="radio" name="desc" value="vague"> vague ("search_tool")</label>
+  </div>
+</div>
+
+<div class="grid2">
+  <div class="card">
+    <h2>Direct RAG <span class="muted small">(Module 4: always one search, one answer)</span></h2>
+    <div id="direct"></div>
+    <h2 style="margin-top:18px">The agent's tools</h2>
+    <p class="lead">The description is the only thing the LLM reads to choose a tool.</p>
+    <div id="tools"></div>
+  </div>
+  <div class="card">
+    <h2>Agent: Reason &rarr; Act &rarr; Observe &rarr; repeat</h2>
+    <div class="row">
+      <button class="btn" id="next">Next &#9654;</button>
+      <button class="btn ghost" id="all">Run all</button>
+      <span class="muted small" id="cost"></span>
+    </div>
+    <div id="trace"></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="predict">
+    <b>Predict:</b> "Compare the solutions of our Performance issues" with max_iterations = 3. What does the user see?
+    <details><summary>Answer</summary>The agent needs 4 LLM calls (3 tool calls + the final answer). Module 6 <span class="mono">run_agent</span> then returns <i>"Maximum iterations reached. Could not complete the task."</i> and throws away what it found. Slide 58 says: return a graceful fallback with what you have so far.</details>
+  </div>
+  <div class="predict">
+    <b>Predict:</b> "Give me a database overview". Will <span class="mono">GetTicketStatistics("Database")</span> return only database numbers?
+    <details><summary>Answer</summary>No. In <span class="mono">tools.py</span> the function ignores its input ("not used, but required by Tool interface") and returns stats for all 20 tickets. The LLM has to pick out the Database line itself. A tool's description and its code must agree.</details>
+  </div>
+  <div class="predict">
+    <b>Predict:</b> slide 56's example: "Find critical <i>database</i> issues and compare their solutions" &rarr; TICK-002 and TICK-018. What would the agent really find in our data?
+    <details><summary>Answer</summary><span class="mono">SearchByCategory("Database")</span> returns only TICK-002. TICK-018 is in the <i>API</i> category. A good agent says "there is only one critical database ticket"; a weak one invents a comparison. Try the "Performance" question instead: that category really has two tickets.</details>
+  </div>
+</div>
+</main>
+
+<script src="../assets/supportdesk_data.js"></script>
+<script src="../assets/toy_rag.js"></script>
+<script src="../assets/page.js"></script>
+<script>
+// ---------- the 4 tools, same code and output format as modules/6_agentic_rag/tools.py ----------
+function fullTicket(t) {
+  return "Ticket ID: " + t.ticket_id + "\nTitle: " + t.title + "\nDescription: " + t.description + "\nResolution: " + t.resolution +
+    "\nCategory: " + t.category + "\nPriority: " + t.priority;
+}
+const TOOLS = {
+  SearchSimilarTickets: {
+    desc: 'Use this tool to search for similar support tickets based on a problem description or question. Input should be a clear description of the issue or question. This is the PRIMARY tool for answering "how to fix" or "similar issue" questions.',
+    run: function (input) {
+      const res = similaritySearch(input, 3);
+      let out = "Found similar tickets:\n\n";
+      for (let i = 0; i < res.length; i++) out += "--- Ticket " + (i + 1) + " ---\n" + fullTicket(res[i].ticket) + "\n\n";
+      return out.trim();
+    }
+  },
+  GetTicketByID: {
+    desc: "Use this tool to retrieve details of a specific ticket by its ID. Input should be a ticket ID like 'TICK-001'. Use this when the user mentions a specific ticket number.",
+    run: function (input) {
+      const t = ticketById(input.toUpperCase().trim());
+      if (!t) return "Ticket " + input + " not found in the database.";
+      return fullTicket(t) + "\nCreated: " + t.created_date + "\nResolved: " + t.resolved_date;
+    }
+  },
+  SearchByCategory: {
+    desc: "Use this tool to find all tickets in a specific category. Input should be a category name like 'Authentication', 'Database', 'Payment', etc. Use this when the user wants to see all issues of a certain type.",
+    run: function (input) {
+      const matching = [];
+      for (const t of TICKETS) if (t.category.toLowerCase() === input.toLowerCase()) matching.push(t);
+      if (matching.length === 0) return "No tickets found in category '" + input + "'.";
+      let out = "Found " + matching.length + " tickets in category '" + input + "':\n\n";
+      for (const t of matching) out += "* [" + t.ticket_id + "] " + t.title + " (Priority: " + t.priority + ")\n";
+      return out.trim();
+    }
+  },
+  GetTicketStatistics: {
+    desc: "Use this tool to get statistics about the ticket database including total count, category distribution, and priority breakdown. No input needed - just call this tool. Use this when the user asks for statistics, summaries, or overview of tickets.",
+    run: function (input) {   // input is ignored, exactly like tools.py
+      const cats = {}, pris = {};
+      for (const t of TICKETS) { cats[t.category] = (cats[t.category] || 0) + 1; pris[t.priority] = (pris[t.priority] || 0) + 1; }
+      let out = "Ticket Database Statistics:\nTotal Tickets: " + TICKETS.length + "\n\nBy Category:\n";
+      const c = Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; });
+      for (const k of c) out += "  * " + k + ": " + cats[k] + "\n";
+      out += "\nBy Priority:\n";
+      const p = Object.keys(pris).sort(function (a, b) { return pris[b] - pris[a]; });
+      for (const k of p) out += "  * " + k + ": " + pris[k] + "\n";
+      return out.trim();
+    }
+  }
+};
+const VAGUE_NAMES = { SearchSimilarTickets: "search_tool", GetTicketByID: "search_tool_2", SearchByCategory: "search_tool_3", GetTicketStatistics: "search_tool_4" };
+
+// ---------- scripted agent decisions (a real LLM makes these choices) ----------
+// Each step: thought + tool call, or thought + final answer.
+const SCENARIOS = [
+  { q: "How do I fix login issues?", steps: [
+      { think: "A troubleshooting question in the user's words. Search by meaning.", tool: "SearchSimilarTickets", input: "users cannot log in" },
+      { think: "TICK-001 matches best. Answer and cite it.", final: "After a password reset, session tokens were not invalidated. Fix: clear all active sessions and force re-authentication; add automatic session cleanup on password change [TICK-001]. If you use SSO, also check the SAML signature algorithm [TICK-011]." } ] },
+  { q: "Show me ticket TICK-005", steps: [
+      { think: "The user gave an exact ID. Direct lookup, no search needed.", tool: "GetTicketByID", input: "TICK-005" },
+      { think: "Got it. Summarize.", final: "TICK-005 (High, Performance): Memory leak in a background worker. Cause: unclosed database cursors in a batch loop. Fix: explicit cursor.close() and context managers. Created 2024-01-25, resolved 2024-01-26." } ] },
+  { q: "What payment issues have we seen?", steps: [
+      { think: "The user wants a whole topic, not one fix. Filter by category.", tool: "SearchByCategory", input: "Payment" },
+      { think: "Only one ticket in that category.", final: "One payment issue: international cards failing because the gateway was missing its international processing flag [TICK-003]." } ] },
+  { q: "Give me a database overview", steps: [
+      { think: "Overview = statistics. Call the stats tool for Database.", tool: "GetTicketStatistics", input: "Database" },
+      { think: "The tool returned stats for ALL tickets. Pick out the Database line myself.", final: "Out of 20 tickets, only 1 is in Database (TICK-002, Critical: connection pool exhausted). Most common categories are Authentication (4), Performance (2) and API (2)." } ] },
+  { q: "Compare the solutions of our Performance issues", steps: [
+      { think: "Two parts: find the Performance tickets, then read each one. Start with the category.", tool: "SearchByCategory", input: "Performance" },
+      { think: "Two tickets: TICK-005 and TICK-010. Get the full details of the first.", tool: "GetTicketByID", input: "TICK-005" },
+      { think: "Now the second one.", tool: "GetTicketByID", input: "TICK-010" },
+      { think: "I have both. Compare.", final: "Both were caused by how the code talks to the database. TICK-005: cursors never closed, so memory grew (fix: close cursors, use context managers). TICK-010: N+1 queries made the dashboard slow (fix: JOINs and caching). Lesson: review DB access patterns in code review." } ] },
+  { q: "Show me ticket TICK-999", steps: [
+      { think: "Exact ID. Direct lookup.", tool: "GetTicketByID", input: "TICK-999" },
+      { think: "The tool returned a clear error string, not a crash. Tell the user.", final: "There is no ticket TICK-999. The IDs go from TICK-001 to TICK-020. Did you mean one of those?" } ] }
+];
+
+// With vague descriptions the LLM cannot tell the tools apart, so it uses the first one with the whole question.
+function vagueScenario(s) {
+  return { q: s.q, steps: [
+    { think: "Four tools, all called search_tool-something, all \"search tickets\". I will use the first one.", tool: "SearchSimilarTickets", input: s.q },
+    { think: "Answer from whatever came back.", final: null } ] };
+}
+
+let current = 0, shown = 0;
+let ph = "";
+for (let i = 0; i < SCENARIOS.length; i++) ph += '<button class="chip" data-i="' + i + '">' + esc(SCENARIOS[i].q) + '</button>';
+document.getElementById("presets").innerHTML = ph;
+for (const c of document.querySelectorAll("#presets .chip")) c.onclick = function () { current = +c.dataset.i; shown = 0; render(); };
+
+// System prompt from modules/6_agentic_rag/demo.py (sent on every LLM call).
+const SYSTEM = "You are an expert support desk assistant that helps troubleshoot technical issues. You have access to a database of previous support tickets with their resolutions. Use your tools to find relevant information and provide helpful, accurate answers. Guidelines: - ALWAYS search for similar tickets when asked about troubleshooting or \"how to fix\" questions - Be specific and reference ticket IDs when providing solutions - If multiple similar issues exist, mention the most relevant ones - Admit when you don't have enough information - Be concise but thorough in your responses - When appropriate, use multiple tools to gather complete information. Remember: Your primary value is retrieving and applying solutions from past tickets!";
+let TOOL_SPEC = "";
+for (const name in TOOLS) TOOL_SPEC += name + ": " + TOOLS[name].desc + " ";
+function scenario() {
+  const vague = document.querySelector('input[name="desc"]:checked').value === "vague";
+  return vague ? vagueScenario(SCENARIOS[current]) : SCENARIOS[current];
+}
+
+function render() {
+  const vague = document.querySelector('input[name="desc"]:checked').value === "vague";
+  const maxIter = +document.getElementById("mi").value;
+  document.getElementById("miVal").textContent = maxIter;
+  const s = scenario();
+  for (const c of document.querySelectorAll("#presets .chip")) c.style.borderStyle = (+c.dataset.i === current) ? "solid" : "dashed";
+
+  // Direct RAG
+  const d = similaritySearch(SCENARIOS[current].q, 3);
+  let dh = '<p class="mono">retriever.invoke("' + esc(SCENARIOS[current].q) + '")</p><table class="t">';
+  for (const r of d) dh += '<tr' + (r.score === 0 ? ' class="muted"' : '') + '><td class="mono">' + r.ticket.ticket_id + '</td><td>' + esc(r.ticket.title) + '</td><td class="mono">' + r.score.toFixed(2) + '</td></tr>';
+  dh += '</table><p class="small">1 LLM call. Fast and cheap. It cannot look up an ID, filter a category, count, or take a second step.</p>';
+  document.getElementById("direct").innerHTML = dh;
+
+  // Tools
+  let th = "";
+  const used = [];
+  for (let i = 0; i < Math.min(shown, s.steps.length); i++) if (s.steps[i].tool) used.push(s.steps[i].tool);
+  for (const name in TOOLS) {
+    const shownName = vague ? VAGUE_NAMES[name] : name;
+    const desc = vague ? "Searches tickets." : TOOLS[name].desc;
+    th += '<div class="tool' + (used.indexOf(name) !== -1 ? " used" : "") + '"><b>' + shownName + '</b><br>' + esc(desc) + '</div>';
+  }
+  document.getElementById("tools").innerHTML = th;
+
+  // Agent trace
+  let html = "";
+  let context = SYSTEM + TOOL_SPEC + s.q;   // the messages list: grows every step
+  let inputTokens = 0, calls = 0;
+  let stopped = false;
+  for (let i = 0; i < Math.min(shown, s.steps.length); i++) {
+    const st = s.steps[i];
+    if (i >= maxIter) {
+      html += '<div class="turn stop"><span class="lab">max_iterations = ' + maxIter + ' reached</span><br>Module 6 returns: <b>"Maximum iterations reached. Could not complete the task."</b><br><span class="small">Better (slide 58): "I wasn\'t able to fully answer. Here\'s what I found so far: ..."</span></div>';
+      stopped = true;
+      break;
+    }
+    calls++;
+    inputTokens += tokens(context);
+    context += st.think;
+    html += '<div class="turn think"><span class="lab">LLM call ' + (i + 1) + ' &middot; Reason</span><br>' + esc(st.think) + '</div>';
+    if (st.tool) {
+      const name = vague ? VAGUE_NAMES[st.tool] : st.tool;
+      const out = TOOLS[st.tool].run(st.input);
+      context += out;
+      html += '<div class="turn act"><span class="lab">Act</span><br><span class="mono">' + name + '("' + esc(st.input) + '")</span></div>';
+      html += '<div class="turn obs"><span class="lab">Observe (ToolMessage, ' + tokens(out) + ' tokens)</span><pre class="box">' + esc(out) + '</pre></div>';
+    } else {
+      let final = st.final;
+      if (final === null) {
+        const hit = similaritySearch(s.q, 1)[0];
+        final = 'Based on the search: "' + hit.ticket.title + '" [' + hit.ticket.ticket_id + '].';
+        final += "\n(Compare with the precise-description run: for an ID, a category or statistics, this is the wrong tool.)";
+      }
+      html += '<div class="turn final"><span class="lab">Final answer (no tool call, so the loop stops)</span><br>' + esc(final).replace(/\n/g, "<br>") + '</div>';
+    }
+  }
+  if (!stopped && shown < s.steps.length) html += '<p class="muted small">Press Next to see the next step.</p>';
+  document.getElementById("trace").innerHTML = html;
+  document.getElementById("cost").innerHTML = 'LLM calls: <b>' + calls + '</b> &middot; input tokens so far: <b>~' + inputTokens + '</b>';
+  document.getElementById("next").disabled = stopped || shown >= s.steps.length;
+}
+document.getElementById("next").onclick = function () { shown++; render(); };
+document.getElementById("all").onclick = function () { shown = 99; render(); };
+document.getElementById("mi").oninput = render;
+for (const r of document.querySelectorAll('input[name="desc"]')) r.onchange = function () { shown = 0; render(); };
+render();
+</script>
+</body>
+</html>
