@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context Engineering: The Detective's Desk</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<style>
+  .stage { min-height: 540px; }
+  .scene { display: none; }
+  .scene.on { display: block; animation: fadein .35s ease; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .navbar { display: flex; align-items: center; gap: 12px; margin: 14px 0; flex-wrap: wrap; }
+  .dots { display: flex; gap: 6px; }
+  .dots button { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel);
+                 color: var(--muted); font: 600 12px var(--font-body); cursor: pointer; }
+  .dots button.on { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+  .slidetag { font: 600 12px var(--font-mono); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
+  .story { font-size: 17px; line-height: 1.65; border-left: 4px solid var(--accent); padding: 4px 0 4px 16px; margin: 6px 0 16px; }
+  .story i { color: var(--muted); }
+  .idea { background: var(--accent-soft); border-radius: 10px; padding: 12px 16px; margin-top: 14px; }
+  .idea b.k { color: var(--accent); }
+  .quote { font: 600 18px var(--font-body); margin: 6px 0; }
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .box { border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+  .box h3 { margin: 0 0 6px; }
+  .box ul { margin: 0; padding-left: 20px; }
+  .box li { margin: 3px 0; }
+  /* desk (context window) */
+  .desk { border: 2px dashed var(--muted); border-radius: 12px; padding: 10px 12px; }
+  .layer { display: grid; grid-template-columns: 150px 1fr 230px 70px; gap: 10px; align-items: center;
+           padding: 6px 8px; border-radius: 8px; margin: 4px 0; border: 1px solid var(--line); }
+  .layer .name { font-weight: 700; }
+  .layer .prop { color: var(--muted); font-size: 14px; }
+  .layer .what { font-size: 13px; }
+  .layer .tok { font: 600 13px var(--font-mono); text-align: right; }
+  .layer.static { background: var(--blue-soft); }
+  .layer.dyn { background: var(--panel); }
+  .layer.new { outline: 2px solid var(--warn); }
+  .grouplab { font: 800 11px var(--font-body); letter-spacing: 1px; color: var(--muted); margin: 8px 0 2px; }
+  .meter { height: 18px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; margin: 8px 0 4px; }
+  .meter div { height: 100%; background: var(--accent); transition: width .5s ease, background .5s; }
+  .meter div.hot { background: var(--bad); }
+  /* cards */
+  .cards4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .card4 { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .card4 h3 { margin: 0; }
+  .card4 .sd { font-size: 13px; background: var(--bg); border-radius: 6px; padding: 6px 8px; }
+  .card4 .fix { display: none; font-size: 13px; border-top: 1px dashed var(--line); padding-top: 6px; }
+  .card4.open .fix { display: block; }
+  .card4.open .hint { display: none; }
+  .c-write { border-top: 4px solid var(--c2); } .c-select { border-top: 4px solid var(--good); }
+  .c-compress { border-top: 4px solid var(--warn); } .c-isolate { border-top: 4px solid var(--c4); }
+  .c-bad { border-top: 4px solid var(--bad); }
+  /* before / after bars */
+  .ba { display: grid; grid-template-columns: 170px 1fr 70px 260px; gap: 10px; align-items: center; margin: 6px 0; }
+  .ba .bar { height: 20px; border-radius: 4px; transition: width .6s ease, background .6s; }
+  .ba .n { font: 600 13px var(--font-mono); text-align: right; }
+  .ba .how { font-size: 13px; color: var(--muted); }
+  .total { font: 800 28px var(--font-display); }
+  .checklist li { margin: 8px 0; }
+  @media (max-width: 900px) { .twocol, .cards4 { grid-template-columns: 1fr; } .layer, .ba { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>The Detective's Desk</h1>
+  <span class="sub">Context engineering in one night shift.</span>
+</header>
+<main>
+
+<div class="navbar">
+  <button class="btn" id="prev">&larr; Back</button>
+  <div class="dots" id="dots"></div>
+  <button class="btn" id="next">Next &rarr;</button>
+  <span class="slidetag" id="slidetag"></span>
+</div>
+
+<div class="card stage">
+
+<!-- ============ SCENE 1: slides 59-60 ============ -->
+<section class="scene" data-slides="Slides 59&ndash;60">
+  <h2>1. The detective who can only see the desk</h2>
+  <div class="story">
+    2 a.m. A customer writes: <i>"Production is throwing 500 errors and the logs say connection pool exhausted. Find every critical
+    database issue we've had and compare the fixes."</i><br>
+    The case goes to Detective Lee. Lee is brilliant, but has one strange rule: <b>Lee can only think about what is lying on the desk right now.</b>
+    Not the archive in the basement, not yesterday's conversation. Only the desk.<br>
+    Lee never leaves the desk. <b>John</b>, the desk clerk, does all the running: down to the basement archive, over to the lab, back to the desk.
+    John decides what lands on Lee's desk, and what gets cleared away.
+  </div>
+  <div class="twocol">
+    <div class="box">
+      <h3>Prompt engineering: the note on Lee's desk</h3>
+      <ul>
+        <li>Craft one instruction string</li>
+        <li>Wording, role, few-shot examples, output format</li>
+        <li>Written once, mostly static</li>
+        <li>Optimised for a single call</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>Context engineering: John's job, setting the whole desk</h3>
+      <ul>
+        <li>Design the system that fills the window</li>
+        <li>Instructions + tools + memory + history + retrieved docs + tool results</li>
+        <li>Re-assembled at <b>every</b> agent step</li>
+        <li>Needed for multi-turn, tool-using agents</li>
+      </ul>
+    </div>
+  </div>
+  <div class="idea">
+    <div class="quote">&ldquo;Filling the context window with just the right information for the next step.&rdquo;</div>
+    <div class="small muted">Andrej Karpathy, June 2025</div>
+    <div style="margin-top:8px"><b class="k">The idea:</b> the LLM is the CPU, the context window is its RAM: fast, but limited.</div>
+  </div>
+</section>
+
+<!-- ============ SCENE 2: slide 61 ============ -->
+<section class="scene" data-slides="Slide 61">
+  <h2>2. What is on the desk?</h2>
+  <div class="story">
+    Before Lee starts, John has already filled the desk. A rulebook. Labels for every tool in the drawer. Last hour's chat with the customer.
+    Three case files from the archive. And every time Lee asks for a lab test, John brings the report to the desk too, and leaves it there.
+  </div>
+  <div class="desk" id="desk"></div>
+  <div class="row" style="margin-top:10px">
+    <button class="btn" id="react">Lee calls a tool (ReAct step)</button>
+    <button class="btn" id="resetDesk" style="background:var(--panel);color:var(--ink);border:1px solid var(--line)">Reset</button>
+    <span id="deskTotal" class="mono"></span>
+  </div>
+  <div class="meter"><div id="deskMeter"></div></div>
+  <div class="small muted">Token counts are the illustrative numbers from slide 64 (turn 4). Each tool call adds about 1,400 tokens of results.</div>
+  <div class="idea"><b class="k">The idea:</b> everything the model sees is context, and every token competes for the same attention.
+    The top two layers are <b>static</b> (written once). The rest are <b>dynamic</b>: rebuilt every step, and they only grow.</div>
+</section>
+
+<!-- ============ SCENE 3: slide 62 ============ -->
+<section class="scene" data-slides="Slide 62">
+  <h2>3. 3 a.m.: the desk turns against Lee</h2>
+  <div class="story">
+    The desk is now a mountain of paper. John keeps adding paper, Lee keeps working, and the answers start going wrong in four different ways.
+    Click a card to see the fix.
+  </div>
+  <div class="cards4" id="fails"></div>
+  <div class="idea">
+    <b class="k">The idea:</b> more context &ne; better context.
+    <b>Context rot:</b> Chroma (2025) tested 18 frontier models; all got less reliable as input grew, well before the window was full.
+    <b>Lost in the middle:</b> facts buried mid-context are recalled worst (Liu et al.). A full desk is not a smart desk.
+  </div>
+</section>
+
+<!-- ============ SCENE 4: slide 63 ============ -->
+<section class="scene" data-slides="Slide 63">
+  <h2>4. Four habits of a tidy desk clerk</h2>
+  <div class="story">
+    The night-shift lead walks in, looks at the mountain of paper and teaches John four habits. Lee is not the problem; the desk is.
+  </div>
+  <div class="cards4" id="habits"></div>
+  <div class="idea"><b class="k">The idea:</b> Write, Select, Compress, Isolate (LangChain, &ldquo;Context Engineering for Agents&rdquo;, 2025).
+    Only high-signal tokens should reach the LLM at each step.</div>
+</section>
+
+<!-- ============ SCENE 5: slide 64 ============ -->
+<section class="scene" data-slides="Slide 64">
+  <h2>5. Same case, two desks</h2>
+  <div class="story">
+    Same customer, same question, turn 4, third tool call. On the left, the desk from 3 a.m. On the right, the desk after the four habits.
+  </div>
+  <div class="row">
+    <button class="btn" id="showNaive">Naive desk: replays everything</button>
+    <button class="btn" id="showEng">Engineered desk: curates each step</button>
+  </div>
+  <div id="ba" style="margin-top:12px"></div>
+  <div class="row" style="margin-top:10px;align-items:baseline">
+    <span class="muted">Total per step:</span> <span class="total" id="baTotal"></span> <span id="baSaving" class="tag"></span>
+  </div>
+</section>
+
+<!-- ============ SCENE 6: slide 65 ============ -->
+<section class="scene" data-slides="Slide 65">
+  <h2>6. The rules pinned above the desk</h2>
+  <div class="story">John writes the night's lessons on a card and pins it above the desk for the next shift.</div>
+  <div class="twocol">
+    <ol class="checklist">
+      <li><b>Budget every layer:</b> decide up front how many tokens each layer may use (for example history &le; 2K, retrieval &le; 1.5K,
+        each tool result &le; 500) and log actual usage per step. When quality drops, you&rsquo;ll spot the culprit layer immediately.</li>
+      <li><b>Order deliberately:</b> stable content first (system prompt, tool specs); this is also what provider prompt caching rewards.
+        Put the most important evidence near the start or end of the context, and the user&rsquo;s question last.</li>
+      <li><b>Keep tool outputs lean:</b> return the fields the agent needs plus an ID it can use to fetch more. Anthropic calls this
+        &ldquo;just-in-time&rdquo; context: the agent holds lightweight references and loads details only when it needs them, instead of pre-loading everything.</li>
+      <li><b>Trim &amp; summarise history:</b> walk the code on the right. <span class="mono">trim_messages</span> from langchain_core:
+        <span class="mono">strategy="last"</span> keeps the most recent messages; <span class="mono">max_tokens</span> sets the budget;
+        <span class="mono">token_counter=llm</span> counts with the model&rsquo;s own tokenizer; <span class="mono">include_system=True</span> never drops the system prompt;
+        <span class="mono">start_on="human"</span> makes the trimmed history start at a user turn, so you never orphan a ToolMessage from the AI message that called it.
+        We pass the trimmed list to the model but keep the full list for logging.</li>
+      <li><b>Measure, don&rsquo;t guess:</b> the Module 5 evaluation pipeline is how you validate a context change. Track groundedness, completeness,
+        tokens per query and latency side by side, and only keep changes that hold quality.</li>
+    </ol>
+    <div>
+      <div class="small muted">Try it in Module 6: trim history before each <span class="mono">invoke()</span> in <span class="mono">run_conversational_agent</span></div>
+      <div class="copywrap"><pre class="box" id="trimCode">from langchain_core.messages import trim_messages
+
+# system prompt + newest turns, 2K budget
+trimmed = trim_messages(
+    messages,
+    strategy="last",
+    max_tokens=2000,
+    token_counter=llm,
+    include_system=True,
+    start_on="human",
+)
+response = llm_with_tools.invoke(trimmed)</pre></div>
+      <div class="small">Then compare tokens per turn with and without it.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SCENE 7: slide 66 ============ -->
+<section class="scene" data-slides="Slide 66">
+  <h2>7. Case closed</h2>
+  <div class="story">
+    4 a.m. The customer gets one clear answer: TICK-002, pool too small for peak load, raise <span class="mono">max_connections</span> from 20 to 100,
+    add monitoring. Lee didn't get smarter tonight. <b>John kept the desk tidier.</b>
+  </div>
+  <div class="idea">
+    <div class="quote">The model can only be as good as what you put in front of it.</div>
+    Prompt engineering writes the note. Context engineering is John's job: setting the whole desk, at every step.
+  </div>
+</section>
+
+</div>
+</main>
+
+<script>
+// ---------- scene navigation ----------
+const scenes = document.querySelectorAll(".scene");
+let current = 0;
+let dotsHtml = "";
+for (let i = 0; i < scenes.length; i++) dotsHtml += '<button data-i="' + i + '">' + (i + 1) + '</button>';
+document.getElementById("dots").innerHTML = dotsHtml;
+
+function show(i) {
+  current = Math.max(0, Math.min(scenes.length - 1, i));
+  for (let k = 0; k < scenes.length; k++) scenes[k].classList.toggle("on", k === current);
+  const dots = document.querySelectorAll("#dots button");
+  for (let k = 0; k < dots.length; k++) dots[k].classList.toggle("on", k === current);
+  document.getElementById("slidetag").innerHTML = scenes[current].dataset.slides;
+  history.replaceState(null, "", "#s" + (current + 1));
+}
+document.getElementById("prev").onclick = function () { show(current - 1); };
+document.getElementById("next").onclick = function () { show(current + 1); };
+for (const d of document.querySelectorAll("#dots button")) d.onclick = function () { show(+d.dataset.i); };
+document.addEventListener("keydown", function (e) {
+  if (e.key === "ArrowRight") show(current + 1);
+  if (e.key === "ArrowLeft") show(current - 1);
+});
+
+// ---------- scene 2: the desk ----------
+// Token numbers: slide 64, naive agent, turn 4 (tool results grow by ~1,400 per ReAct step: 3 steps = 4,200).
+const LAYERS = [
+  { name: "System prompt",    kind: "static", prop: "the rulebook",                 what: "persona, rules: cite ticket IDs, admit when unsure", tokens: 500 },
+  { name: "Tool definitions", kind: "static", prop: "labels on the tool drawer",    what: "name, description, input of the 4 SupportDesk tools", tokens: 800 },
+  { name: "Memory",           kind: "dyn",    prop: "the detective's notebook",     what: "durable facts from earlier sessions (empty tonight)", tokens: 0 },
+  { name: "Conversation history", kind: "dyn", prop: "transcript of the night",     what: "every Human / AI / Tool message, replayed every turn", tokens: 4800 },
+  { name: "Retrieved knowledge", kind: "dyn", prop: "case files from the archive",  what: "top-K ticket chunks from the vector store (RAG)", tokens: 3000 },
+  { name: "Tool results",     kind: "dyn",    prop: "lab reports",                  what: "observations from this turn's tool calls", tokens: 0 },
+  { name: "User query",       kind: "dyn",    prop: "the customer's question",      what: "\"Find critical database issues and compare fixes\"", tokens: 60 }
+];
+const STEP_TOKENS = 1400;
+const MAX_STEPS = 3;
+const NAIVE_TOTAL = 13360;
+let reactSteps = 0;
+
+function renderDesk() {
+  let html = '<div class="grouplab">STATIC: written once, stable prefix</div>';
+  let total = 0;
+  for (let i = 0; i < LAYERS.length; i++) {
+    const l = LAYERS[i];
+    if (i === 2) html += '<div class="grouplab">DYNAMIC: rebuilt every step, grows with each turn and tool call</div>';
+    let tokens = l.tokens;
+    if (l.name === "Tool results") tokens = reactSteps * STEP_TOKENS;
+    total += tokens;
+    const isNew = l.name === "Tool results" && reactSteps > 0;
+    html += '<div class="layer ' + l.kind + (isNew ? ' new' : '') + '"><span class="name">' + l.name + '</span>' +
+      '<span class="prop">' + l.prop + '</span><span class="what">' + l.what + '</span>' +
+      '<span class="tok">' + tokens.toLocaleString() + '</span></div>';
+  }
+  document.getElementById("desk").innerHTML = html;
+  const meter = document.getElementById("deskMeter");
+  meter.style.width = Math.round(total / NAIVE_TOTAL * 100) + "%";
+  meter.classList.toggle("hot", reactSteps === MAX_STEPS);
+  document.getElementById("deskTotal").textContent = "The desk now holds " + total.toLocaleString() + " tokens" +
+    (reactSteps > 0 ? "  (after " + reactSteps + " tool call" + (reactSteps > 1 ? "s" : "") + ")" : "");
+  document.getElementById("react").disabled = reactSteps === MAX_STEPS;
+}
+document.getElementById("react").onclick = function () { reactSteps += 1; renderDesk(); };
+document.getElementById("resetDesk").onclick = function () { reactSteps = 0; renderDesk(); };
+renderDesk();
+
+// ---------- scene 3: four failure modes ----------
+const FAILS = [
+  { title: "Poisoning", story: "At 2:15 Lee guessed \"it's a network issue\" and wrote it in the notes. Every later answer quotes that guess as fact.",
+    slide: "A hallucination or error enters the context and is reused as fact.",
+    sd: "A wrong root cause in an early summary gets cited in every later answer.",
+    fix: "Validate before you write to memory; keep sources next to claims; let new evidence overwrite old notes." },
+  { title: "Distraction", story: "The transcript is so long that Lee keeps re-reading it, and re-orders the same lab test already on the desk.",
+    slide: "History grows so long the model leans on it instead of reasoning afresh.",
+    sd: "The agent repeats earlier tool calls rather than planning the next step.",
+    fix: "Compress: summarize old turns, keep the last few word for word (trim_messages)." },
+  { title: "Confusion", story: "Someone left twelve look-alike tools in the drawer. Lee grabs SearchSimilar when the case needed SearchByCategory.",
+    slide: "Superfluous tools or chunks steer the response.",
+    sd: "12 overlapping tools in the window, so the wrong one gets called.",
+    fix: "Select: show only the tools and chunks this step needs; write precise tool descriptions." },
+  { title: "Clash", story: "One case file says \"restart the pool\". A newer one says \"raise max_connections\". Lee mixes both into one answer.",
+    slide: "Parts of the context contradict each other.",
+    sd: "An old ticket says \"restart the pool\"; the newer fix says \"raise max_connections\".",
+    fix: "Tag version and date, filter out stale docs, and tell the model to flag conflicts instead of blending them." }
+];
+let failHtml = "";
+for (let i = 0; i < FAILS.length; i++) {
+  const f = FAILS[i];
+  failHtml += '<div class="card4 c-bad" data-i="' + i + '" style="cursor:pointer"><h3>' + f.title + '</h3>' +
+    '<div><i>' + esc(f.story) + '</i></div><div class="small"><b>Slide:</b> ' + esc(f.slide) + '</div>' +
+    '<div class="sd"><b>SupportDesk:</b> ' + esc(f.sd) + '</div>' +
+    '<div class="fix"><b>Fix:</b> ' + esc(f.fix) + '</div>' +
+    '<div class="small muted hint">click for the fix</div></div>';
+}
+document.getElementById("fails").innerHTML = failHtml;
+for (const c of document.querySelectorAll("#fails .card4")) c.onclick = function () { c.classList.toggle("open"); };
+
+// ---------- scene 4: four habits ----------
+const HABITS = [
+  { cls: "c-write", title: "1. Write", sub: "Save it outside the window", arrow: "tokens OUT",
+    story: "Pin the key finding to the board on the wall instead of keeping the whole report on the desk.",
+    tech: "Scratchpad in agent state, long-term memory store, saved plans and findings",
+    sd: "Store \"TICK-002 → pool exhaustion\" in state instead of re-reading full tickets." },
+  { cls: "c-select", title: "2. Select", sub: "Pull in only what this step needs", arrow: "tokens IN",
+    story: "Fetch the Database drawer of the archive, not all twenty case files.",
+    tech: "RAG + metadata filters, rerank, tune K, de-dupe, pick tools and memories by relevance",
+    sd: "SearchByCategory(\"Database\") + priority filter, not all 20 tickets." },
+  { cls: "c-compress", title: "3. Compress", sub: "Keep only tokens that matter", arrow: "fewer tokens",
+    story: "Turn last hour's transcript into one page of notes; keep the last two exchanges word for word.",
+    tech: "Summarize older turns, trim history (trim_messages), condense tool output",
+    sd: "GetTicketByID returns id, title and resolution; old turns become a short summary." },
+  { cls: "c-isolate", title: "4. Isolate", sub: "Split work across windows", arrow: "separate windows",
+    story: "Send an assistant to another room to compare two files; they come back with a one-paragraph memo.",
+    tech: "Sub-agents with their own context, state fields hidden from the LLM, sandboxed tools",
+    sd: "A comparison sub-agent reads both tickets and returns a ~150 token summary." }
+];
+let habitHtml = "";
+for (const h of HABITS) {
+  habitHtml += '<div class="card4 ' + h.cls + '"><h3>' + h.title + '</h3><div class="small"><b>' + h.sub + '</b></div>' +
+    '<div><i>' + esc(h.story) + '</i></div>' +
+    '<div class="small"><b>Techniques:</b> ' + esc(h.tech) + '</div>' +
+    '<div class="sd"><b>SupportDesk:</b> ' + esc(h.sd) + '</div>' +
+    '<div class="tag" style="align-self:flex-start">' + h.arrow + '</div></div>';
+}
+document.getElementById("habits").innerHTML = habitHtml;
+
+// ---------- scene 5: before / after (slide 64 numbers) ----------
+const BA = [
+  { layer: "System prompt",        naive: 500,  eng: 500, how: "Unchanged: stable prefix" },
+  { layer: "Tool definitions",     naive: 800,  eng: 800, how: "Unchanged: 4 focused tools" },
+  { layer: "Conversation history", naive: 4800, eng: 700, how: "COMPRESS: summary + last 2 turns" },
+  { layer: "Tool outputs",         naive: 4200, eng: 500, how: "WRITE + COMPRESS: condensed findings" },
+  { layer: "Retrieved chunks",     naive: 3000, eng: 900, how: "SELECT: filter + rerank → top-3" },
+  { layer: "User query",           naive: 60,   eng: 60,  how: "ORDER: query last" }
+];
+function renderBA(mode) {
+  let html = "", total = 0, naiveTotal = 0;
+  for (const r of BA) {
+    const v = mode === "eng" ? r.eng : r.naive;
+    total += v; naiveTotal += r.naive;
+    html += '<div class="ba"><span><b>' + r.layer + '</b></span>' +
+      '<span><div class="bar" style="width:' + (v / 4800 * 100) + '%;background:' + (mode === "eng" ? 'var(--good)' : 'var(--bad)') + '"></div></span>' +
+      '<span class="n">' + v.toLocaleString() + '</span>' +
+      '<span class="how">' + (mode === "eng" ? esc(r.how) : 'replayed in full') + '</span></div>';
+  }
+  document.getElementById("ba").innerHTML = html;
+  const t = document.getElementById("baTotal");
+  t.textContent = "≈ " + total.toLocaleString() + " tokens";
+  t.style.color = mode === "eng" ? "var(--good)" : "var(--bad)";
+  const saving = Math.round((1 - total / naiveTotal) * 100);   // ex: 1 - 3460 / 13360 = 74%
+  const s = document.getElementById("baSaving");
+  s.textContent = mode === "eng" ? "-" + saving + "% vs naive" : "naive agent";
+  s.className = "tag " + (mode === "eng" ? "good" : "bad");
+}
+document.getElementById("showNaive").onclick = function () { renderBA("naive"); };
+document.getElementById("showEng").onclick = function () { renderBA("eng"); };
+renderBA("naive");
+
+// ---------- start (supports page.html#s3) ----------
+const start = location.hash.match(/^#s(\d+)$/);
+show(start ? +start[1] - 1 : 0);
+
+function esc(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+</script>
+</body>
+</html>

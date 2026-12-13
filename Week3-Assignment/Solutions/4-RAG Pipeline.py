@@ -280,6 +280,8 @@ def smart_rag(query, vector_store, llm, min_score_threshold=0.7):
     This pattern prevents overconfident hallucinations on weak retrieval.
     """
     # Retrieve candidate evidence + numeric distances from the vector store.
+    # similarity_search_with_score returns a distance: 0 means identical. 
+    # similarity_search_with_relevance_scores returns a similarity: 1 means identical.
     docs_with_scores = vector_store.similarity_search_with_score(query, k=3)
     
     if not docs_with_scores:
@@ -555,6 +557,8 @@ print("=" * 80)
 from langchain_core.callbacks import StreamingStdOutCallbackHandler
 
 # Create streaming LLM
+# Streaming doesn't make the model faster. 
+# It makes it feel faster: the user starts reading after one second instead of staring at a spinner for ten.
 streaming_llm = ChatOpenAI(
     model=os.getenv('OPENROUTER_CHAT_MODEL', 'openai/gpt-6-luna'),
     api_key=os.getenv('OPENROUTER_API_KEY'),
