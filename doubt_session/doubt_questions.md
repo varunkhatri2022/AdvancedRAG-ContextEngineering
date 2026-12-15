@@ -53,3 +53,35 @@ records 0.5 when it cannot read the score.
    a report of docs not reviewed in N months, each with an owner.
 
 ---
+
+## Q5. Writing evaluation questions by hand is too slow. With 10,000 pages of docs, how do teams build an eval set?
+
+**A.** Nobody writes them all by hand. Teams combine three sources:
+
+1. **Synthetic (day 1).** Sample a few hundred chunks across topics and doc types. For each one, an LLM
+   writes a question a user would ask, plus the answer. The labels come for free: the chunk is the
+   relevant doc and the LLM's answer is the `reference_answer`. Tools: RAGAS `TestsetGenerator`,
+   DeepEval `Synthesizer`, the Azure AI Foundry simulator, or a simple loop of your own.
+2. **Human review.** Experts check a sample (e.g. 10–20%), fix or drop bad rows, and add a few hard
+   cases by hand: multi-hop questions and questions the docs cannot answer.
+3. **Production logs (ongoing).** Add real user questions, especially thumbs-down answers and escalated
+   tickets, after review.
+
+You do not need to cover all 10,000 pages: a few hundred questions that represent the topics is a typical size.
+
+Watch out: synthetic questions are often too easy because they reuse the chunk's own words. Ask the LLM to
+paraphrase the way a real user would, and drop vague questions.
+
+Groundedness and answer relevance need no labelled rows (only question, context and answer), so an LLM
+judge can score every real query in production. Only precision, recall and completeness need labels.
+
+Example row generated from ticket `TICK-001` ("Users unable to log in after password reset"), in the
+format of `modules/5_evaluation/evaluation_queries.json`:
+
+```json
+{"question": "I changed my password and now I can't sign in. What should I do?",
+ "relevant_ticket_ids": ["TICK-001"],
+ "reference_answer": "Clear active sessions and force re-authentication after the password change."}
+```
+
+---
